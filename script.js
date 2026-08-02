@@ -2,27 +2,7 @@
    Amber & Static — Music Player logic
 =================================================== */
 
-const tracks = [];
-
-const hindiTitles = ["Tum Hi Ho", "Channa Mereya", "Kal Ho Naa Ho", "Kabira", "Gerua", "Tere Bina", "Raabta", "Ae Dil Hai Mushkil", "Tujh Mein", "Pehli Nazar", "Zaalima", "Ghungroo", "Kesariya", "Pal", "Khairiyat"];
-const englishTitles = ["Shape of You", "Blinding Lights", "Dance Monkey", "Perfect", "Someone Like You", "Rolling in the Deep", "Thinking Out Loud", "Believer", "Uptown Funk", "Sugar", "Stay", "Peaches", "Levitating", "As It Was", "Heat Waves"];
-const artistNames = ["Arijit Singh", "Ed Sheeran", "The Weeknd", "Sonu Nigam", "Adele", "Imagine Dragons", "Bruno Mars", "Maroon 5", "Shreya Ghoshal", "Atif Aslam", "Justin Bieber", "Dua Lipa", "Harry Styles", "Glass Animals", "Pritam"];
-
-// Add 200 tracks dynamically
-for (let i = 1; i <= 200; i++) {
-  const isHindi = i % 2 !== 0; // Odd for Hindi, Even for English
-  const titleList = isHindi ? hindiTitles : englishTitles;
-  
-  const baseTitle = titleList[i % titleList.length];
-  const title = `${baseTitle} (Track ${i})`;
-  const artist = artistNames[i % artistNames.length];
-  
-  // Reuse SoundHelix free audio (files 1 to 17)
-  const soundHelixIndex = (i % 17) + 1;
-  const src = `https://www.soundhelix.com/examples/mp3/SoundHelix-Song-${soundHelixIndex}.mp3`;
-  
-  tracks.push({ title, artist, src });
-}
+let tracks = [];
 
 // ---------- State ----------
 let currentIndex = 0;
@@ -256,16 +236,56 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- Init ----------
-renderPlaylist();
-loadTrack(0, false);
+async function initPlayer() {
+  trackTitle.textContent = "Loading Songs...";
+  try {
+    const [hindiRes, englishRes] = await Promise.all([
+      fetch('https://itunes.apple.com/search?term=bollywood&limit=100&media=music'),
+      fetch('https://itunes.apple.com/search?term=pop+hits&limit=100&media=music')
+    ]);
+    
+    const hindiData = await hindiRes.json();
+    const englishData = await englishRes.json();
+    
+    const maxLength = Math.max(hindiData.results.length, englishData.results.length);
+    for (let i = 0; i < maxLength; i++) {
+      if (hindiData.results[i] && hindiData.results[i].previewUrl) {
+        tracks.push({
+          title: hindiData.results[i].trackName,
+          artist: hindiData.results[i].artistName,
+          src: hindiData.results[i].previewUrl
+        });
+      }
+      if (englishData.results[i] && englishData.results[i].previewUrl) {
+        tracks.push({
+          title: englishData.results[i].trackName,
+          artist: englishData.results[i].artistName,
+          src: englishData.results[i].previewUrl
+        });
+      }
+    }
+    
+    renderPlaylist();
+    if (tracks.length > 0) {
+      loadTrack(0, false);
+      preloadDurations();
+    }
+  } catch(e) {
+    trackTitle.textContent = "Failed to load";
+    console.error(e);
+  }
+}
 
-// preload durations for the playlist labels
-tracks.forEach((t, i) => {
-  const probe = new Audio();
-  probe.preload = 'metadata';
-  probe.src = t.src;
-  probe.addEventListener('loadedmetadata', () => {
-    const lenEl = document.querySelector(`[data-len="${i}"]`);
-    if (lenEl) lenEl.textContent = formatTime(probe.duration);
+function preloadDurations() {
+  tracks.forEach((t, i) => {
+    const probe = new Audio();
+    probe.preload = 'metadata';
+    probe.src = t.src;
+    probe.addEventListener('loadedmetadata', () => {
+      const lenEl = document.querySelector(`[data-len="${i}"]`);
+      if (lenEl) lenEl.textContent = formatTime(probe.duration);
+    });
   });
-});
+}
+
+initPlayer();
