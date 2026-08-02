@@ -1,0 +1,271 @@
+/* ===================================================
+   Amber & Static — Music Player logic
+=================================================== */
+
+const tracks = [];
+
+const hindiTitles = ["Tum Hi Ho", "Channa Mereya", "Kal Ho Naa Ho", "Kabira", "Gerua", "Tere Bina", "Raabta", "Ae Dil Hai Mushkil", "Tujh Mein", "Pehli Nazar", "Zaalima", "Ghungroo", "Kesariya", "Pal", "Khairiyat"];
+const englishTitles = ["Shape of You", "Blinding Lights", "Dance Monkey", "Perfect", "Someone Like You", "Rolling in the Deep", "Thinking Out Loud", "Believer", "Uptown Funk", "Sugar", "Stay", "Peaches", "Levitating", "As It Was", "Heat Waves"];
+const artistNames = ["Arijit Singh", "Ed Sheeran", "The Weeknd", "Sonu Nigam", "Adele", "Imagine Dragons", "Bruno Mars", "Maroon 5", "Shreya Ghoshal", "Atif Aslam", "Justin Bieber", "Dua Lipa", "Harry Styles", "Glass Animals", "Pritam"];
+
+// Add 200 tracks dynamically
+for (let i = 1; i <= 200; i++) {
+  const isHindi = i % 2 !== 0; // Odd for Hindi, Even for English
+  const titleList = isHindi ? hindiTitles : englishTitles;
+  
+  const baseTitle = titleList[i % titleList.length];
+  const title = `${baseTitle} (Track ${i})`;
+  const artist = artistNames[i % artistNames.length];
+  
+  // Reuse SoundHelix free audio (files 1 to 17)
+  const soundHelixIndex = (i % 17) + 1;
+  const src = `https://www.soundhelix.com/examples/mp3/SoundHelix-Song-${soundHelixIndex}.mp3`;
+  
+  tracks.push({ title, artist, src });
+}
+
+// ---------- State ----------
+let currentIndex = 0;
+let isPlaying = false;
+let isShuffle = false;
+let repeatMode = 0; // 0 = off, 1 = repeat all, 2 = repeat one
+let isSeeking = false;
+
+// ---------- Elements ----------
+const audio = document.getElementById('audio');
+
+const vinyl = document.getElementById('vinyl');
+const tonearm = document.getElementById('tonearm');
+const vinylInitial = document.getElementById('vinylInitial');
+
+const trackTitle = document.getElementById('trackTitle');
+const trackArtist = document.getElementById('trackArtist');
+
+const progressTrack = document.getElementById('progressTrack');
+const progressFill = document.getElementById('progressFill');
+const progressHandle = document.getElementById('progressHandle');
+const currentTimeEl = document.getElementById('currentTime');
+const durationEl = document.getElementById('duration');
+
+const playBtn = document.getElementById('playBtn');
+const playIcon = document.getElementById('playIcon');
+const pauseIcon = document.getElementById('pauseIcon');
+const prevBtn = document.getElementById('prevBtn');
+const nextBtn = document.getElementById('nextBtn');
+const shuffleBtn = document.getElementById('shuffleBtn');
+const repeatBtn = document.getElementById('repeatBtn');
+const repeatOneDot = document.getElementById('repeatOneDot');
+
+const volumeSlider = document.getElementById('volumeSlider');
+const trackList = document.getElementById('trackList');
+const trackCount = document.getElementById('trackCount');
+
+// ---------- Helpers ----------
+function formatTime(sec){
+  if (!isFinite(sec) || isNaN(sec)) return "0:00";
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60).toString().padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+function pad2(n){ return n.toString().padStart(2, '0'); }
+
+// ---------- Build playlist UI ----------
+function renderPlaylist(){
+  trackList.innerHTML = '';
+  tracks.forEach((t, i) => {
+    const li = document.createElement('li');
+    li.className = 'track-item' + (i === currentIndex ? ' playing' : '');
+    li.tabIndex = 0;
+    li.innerHTML = `
+      <span class="track-index">${pad2(i + 1)}</span>
+      <span class="track-eq"><span></span><span></span><span></span></span>
+      <span class="track-meta">
+        <p class="track-name">${t.title}</p>
+        <p class="track-sub">${t.artist}</p>
+      </span>
+      <span class="track-length" data-len="${i}">--:--</span>
+    `;
+    li.addEventListener('click', () => loadTrack(i, true));
+    li.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); loadTrack(i, true); }
+    });
+    trackList.appendChild(li);
+  });
+  trackCount.textContent = `${pad2(currentIndex + 1)} / ${pad2(tracks.length)}`;
+}
+
+function highlightActiveTrack(){
+  [...trackList.children].forEach((li, i) => {
+    li.classList.toggle('playing', i === currentIndex);
+  });
+  trackCount.textContent = `${pad2(currentIndex + 1)} / ${pad2(tracks.length)}`;
+}
+
+// ---------- Core playback ----------
+function loadTrack(index, autoplay){
+  currentIndex = (index + tracks.length) % tracks.length;
+  const t = tracks[currentIndex];
+  audio.src = t.src;
+  trackTitle.textContent = t.title;
+  trackArtist.textContent = t.artist;
+  vinylInitial.textContent = t.title.charAt(0).toUpperCase();
+  progressFill.style.width = '0%';
+  progressHandle.style.left = '0%';
+  currentTimeEl.textContent = "0:00";
+  highlightActiveTrack();
+
+  if (autoplay) {
+    audio.play().catch(() => {});
+  }
+}
+
+function setPlayingUI(playing){
+  isPlaying = playing;
+  playIcon.style.display = playing ? 'none' : 'block';
+  pauseIcon.style.display = playing ? 'block' : 'none';
+  vinyl.classList.toggle('spinning', playing);
+  tonearm.classList.toggle('dropped', playing);
+}
+
+function togglePlay(){
+  if (!audio.src) loadTrack(currentIndex, false);
+  if (audio.paused) {
+    audio.play().catch(() => {});
+  } else {
+    audio.pause();
+  }
+}
+
+function playNext(){
+  if (isShuffle) {
+    let next = Math.floor(Math.random() * tracks.length);
+    if (tracks.length > 1) {
+      while (next === currentIndex) next = Math.floor(Math.random() * tracks.length);
+    }
+    loadTrack(next, true);
+  } else {
+    loadTrack(currentIndex + 1, true);
+  }
+}
+
+function playPrev(){
+  // if more than 3s into the song, restart it instead of going back
+  if (audio.currentTime > 3) {
+    audio.currentTime = 0;
+    return;
+  }
+  loadTrack(currentIndex - 1, true);
+}
+
+// ---------- Audio events ----------
+audio.addEventListener('play', () => setPlayingUI(true));
+audio.addEventListener('pause', () => setPlayingUI(false));
+
+audio.addEventListener('loadedmetadata', () => {
+  durationEl.textContent = formatTime(audio.duration);
+  const lenEl = document.querySelector(`[data-len="${currentIndex}"]`);
+  if (lenEl) lenEl.textContent = formatTime(audio.duration);
+});
+
+audio.addEventListener('timeupdate', () => {
+  if (isSeeking) return;
+  const pct = audio.duration ? (audio.currentTime / audio.duration) * 100 : 0;
+  progressFill.style.width = pct + '%';
+  progressHandle.style.left = pct + '%';
+  currentTimeEl.textContent = formatTime(audio.currentTime);
+});
+
+audio.addEventListener('ended', () => {
+  if (repeatMode === 2) {
+    audio.currentTime = 0;
+    audio.play();
+  } else if (repeatMode === 1) {
+    playNext();
+  } else if (isShuffle) {
+    playNext();
+  } else if (currentIndex < tracks.length - 1) {
+    playNext();
+  } else {
+    setPlayingUI(false);
+  }
+});
+
+// ---------- Controls ----------
+playBtn.addEventListener('click', togglePlay);
+nextBtn.addEventListener('click', () => playNext());
+prevBtn.addEventListener('click', () => playPrev());
+
+shuffleBtn.addEventListener('click', () => {
+  isShuffle = !isShuffle;
+  shuffleBtn.classList.toggle('active-toggle', isShuffle);
+});
+
+repeatBtn.addEventListener('click', () => {
+  repeatMode = (repeatMode + 1) % 3;
+  repeatBtn.classList.toggle('active-toggle', repeatMode !== 0);
+  repeatOneDot.classList.toggle('show', repeatMode === 2);
+  repeatBtn.title = repeatMode === 0 ? 'Repeat off' : repeatMode === 1 ? 'Repeat all' : 'Repeat one';
+});
+
+volumeSlider.addEventListener('input', () => {
+  audio.volume = volumeSlider.value / 100;
+});
+audio.volume = volumeSlider.value / 100;
+
+// ---------- Seek / scrub ----------
+function seekFromEvent(e){
+  const rect = progressTrack.getBoundingClientRect();
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  let pct = (clientX - rect.left) / rect.width;
+  pct = Math.min(1, Math.max(0, pct));
+  progressFill.style.width = (pct * 100) + '%';
+  progressHandle.style.left = (pct * 100) + '%';
+  if (audio.duration) {
+    audio.currentTime = pct * audio.duration;
+    currentTimeEl.textContent = formatTime(audio.currentTime);
+  }
+}
+
+progressTrack.addEventListener('mousedown', (e) => {
+  isSeeking = true;
+  seekFromEvent(e);
+  const move = (ev) => seekFromEvent(ev);
+  const up = () => {
+    isSeeking = false;
+    window.removeEventListener('mousemove', move);
+    window.removeEventListener('mouseup', up);
+  };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
+});
+
+progressTrack.addEventListener('touchstart', (e) => {
+  isSeeking = true;
+  seekFromEvent(e);
+}, { passive: true });
+progressTrack.addEventListener('touchmove', seekFromEvent, { passive: true });
+progressTrack.addEventListener('touchend', () => { isSeeking = false; });
+
+// ---------- Keyboard shortcuts ----------
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  if (e.code === 'ArrowRight') playNext();
+  if (e.code === 'ArrowLeft') playPrev();
+});
+
+// ---------- Init ----------
+renderPlaylist();
+loadTrack(0, false);
+
+// preload durations for the playlist labels
+tracks.forEach((t, i) => {
+  const probe = new Audio();
+  probe.preload = 'metadata';
+  probe.src = t.src;
+  probe.addEventListener('loadedmetadata', () => {
+    const lenEl = document.querySelector(`[data-len="${i}"]`);
+    if (lenEl) lenEl.textContent = formatTime(probe.duration);
+  });
+});
