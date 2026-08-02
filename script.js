@@ -2,6 +2,7 @@
    Amber & Static — Music Player logic
 =================================================== */
 
+let allTracks = [];
 let tracks = [];
 
 // ---------- State ----------
@@ -235,46 +236,102 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'ArrowLeft') playPrev();
 });
 
+// ---------- Search & Filter Elements ----------
+const searchInput = document.getElementById('searchInput');
+const filterTabs = document.getElementById('filterTabs');
+let currentCategory = 'all';
+
 // ---------- Init ----------
+async function fetchCategory(terms, categoryName) {
+  const fetchPromises = terms.map(term => 
+    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&limit=200&media=music`)
+      .then(res => res.json())
+      .catch(() => ({ results: [] }))
+  );
+  const resultsArr = await Promise.all(fetchPromises);
+  const combined = [];
+  resultsArr.forEach(data => {
+    if (data.results) {
+      data.results.forEach(t => {
+        if (t.previewUrl) {
+          combined.push({
+            title: t.trackName || 'Unknown Title',
+            artist: t.artistName || 'Unknown Artist',
+            src: t.previewUrl,
+            category: categoryName
+          });
+        }
+      });
+    }
+  });
+  return combined;
+}
+
+function shuffleArray(array) {
+  for (let i = array.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [array[i], array[j]] = [array[j], array[i]];
+  }
+}
+
 async function initPlayer() {
-  trackTitle.textContent = "Loading Songs...";
+  trackTitle.textContent = "Loading 1000+ Songs...";
   try {
-    const [hindiRes, englishRes] = await Promise.all([
-      fetch('https://itunes.apple.com/search?term=bollywood&limit=100&media=music'),
-      fetch('https://itunes.apple.com/search?term=pop+hits&limit=100&media=music')
+    const [hindiTracks, hollywoodTracks, bhojpuriTracks] = await Promise.all([
+      fetchCategory(['bollywood', 'hindi hits', 'hindi pop', 'hindi love'], 'hindi'),
+      fetchCategory(['pop hits', 'english hits', 'hollywood', 'top 40'], 'hollywood'),
+      fetchCategory(['bhojpuri', 'bhojpuri hits', 'bhojpuri dj', 'pawan singh'], 'bhojpuri')
     ]);
     
-    const hindiData = await hindiRes.json();
-    const englishData = await englishRes.json();
+    allTracks = [...hindiTracks, ...hollywoodTracks, ...bhojpuriTracks];
     
-    const maxLength = Math.max(hindiData.results.length, englishData.results.length);
-    for (let i = 0; i < maxLength; i++) {
-      if (hindiData.results[i] && hindiData.results[i].previewUrl) {
-        tracks.push({
-          title: hindiData.results[i].trackName,
-          artist: hindiData.results[i].artistName,
-          src: hindiData.results[i].previewUrl
-        });
-      }
-      if (englishData.results[i] && englishData.results[i].previewUrl) {
-        tracks.push({
-          title: englishData.results[i].trackName,
-          artist: englishData.results[i].artistName,
-          src: englishData.results[i].previewUrl
-        });
-      }
-    }
+    // Remove duplicates
+    const unique = new Map();
+    allTracks.forEach(t => unique.set(t.src, t));
+    allTracks = Array.from(unique.values());
+    
+    shuffleArray(allTracks);
+    tracks = [...allTracks];
     
     renderPlaylist();
     if (tracks.length > 0) {
       loadTrack(0, false);
       preloadDurations();
     }
-  } catch(e) {
+  } catch (e) {
     trackTitle.textContent = "Failed to load";
     console.error(e);
   }
 }
+
+function applyFilters() {
+  const query = searchInput.value.toLowerCase().trim();
+  tracks = allTracks.filter(t => {
+    const matchesCategory = currentCategory === 'all' || t.category === currentCategory;
+    const matchesSearch = t.title.toLowerCase().includes(query) || t.artist.toLowerCase().includes(query);
+    return matchesCategory && matchesSearch;
+  });
+  currentIndex = 0;
+  renderPlaylist();
+  if (tracks.length > 0) {
+    loadTrack(0, false);
+  } else {
+    audio.src = '';
+    trackTitle.textContent = 'No songs found';
+    trackArtist.textContent = '';
+  }
+}
+
+searchInput.addEventListener('input', applyFilters);
+
+filterTabs.addEventListener('click', (e) => {
+  if (e.target.classList.contains('filter-btn')) {
+    filterTabs.querySelectorAll('.filter-btn').forEach(btn => btn.classList.remove('active'));
+    e.target.classList.add('active');
+    currentCategory = e.target.dataset.category;
+    applyFilters();
+  }
+});
 
 function preloadDurations() {
   tracks.forEach((t, i) => {
